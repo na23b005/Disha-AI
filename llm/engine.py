@@ -1,0 +1,40 @@
+import os
+from llama_cpp import Llama
+
+BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+class PhiEngine:
+    def __init__(self, model_path):
+        if not os.path.isabs(model_path):
+            abs_path = os.path.join(BASE_DIR, model_path)
+            if os.path.exists(abs_path):
+                model_path = abs_path
+
+        self.model = Llama(
+            model_path=model_path,
+            n_ctx=4096,
+            n_threads=8,       # Use more CPU threads for speed
+            n_gpu_layers=0,    # 0 = CPU only (no CUDA)
+            verbose=False
+        )
+
+    def generate(self, prompt: str) -> str:
+        out = self.model(
+            prompt,
+            max_tokens=200,
+            temperature=0.7,
+            top_p=0.9,
+            repeat_penalty=1.1,
+            # [CRITICAL FIX] Stop the AI from hallucinating the whole script
+            stop=["User:", "Assistant:", "\nUser", "<|end|>", "User :", "Assistant :"]
+        )
+        
+        text = out["choices"][0]["text"].strip()
+
+        # [SAFETY CLEANUP] Remove any leftover headers if the stop tokens missed them
+        if "User:" in text:
+            text = text.split("User:")[0].strip()
+        if "Assistant:" in text:
+            text = text.split("Assistant:")[0].strip()
+
+        return text
