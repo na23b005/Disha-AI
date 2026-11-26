@@ -39,10 +39,8 @@ class VADStreamer:
             options = onnxruntime.SessionOptions()
             options.log_severity_level = 3
             # Ensure we use the V4 model path you downloaded
-            BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-            model_path = os.path.join(BASE_DIR, "models", "silero_vad.onnx") if not os.path.exists("models/silero_vad.onnx") else "models/silero_vad.onnx"
             self.session = onnxruntime.InferenceSession(
-                model_path, options, providers=["CPUExecutionProvider"]
+                "models/silero_vad.onnx", options, providers=["CPUExecutionProvider"]
             )
             print(f"✅ VAD Loaded (SR: {self.sample_rate})")
         except Exception as e:

@@ -1,17 +1,17 @@
 # llm/rag/ingest_docs.py
 import uuid
 from llm.rag.loader import load_file
-from llm.rag.chunker import chunk_text
+from llm.rag.chunker import chunk_text, chunk_sections
 from llm.rag.embedder import Embedder
 from llm.rag.store import get_chroma_client, get_collection
 
-def ingest_document(path, source, topic):
+def ingest_document(path, source, topic, by_section=False):
     client = get_chroma_client()
     col = get_collection(client)
     embedder = Embedder()
 
     text = load_file(path)
-    chunks = chunk_text(text)
+    chunks = chunk_sections(text) if by_section else chunk_text(text)
     embeddings = embedder.embed(chunks)
 
     col.add(

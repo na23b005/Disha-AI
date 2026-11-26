@@ -16,8 +16,10 @@ from db.snapshot_repo import get_snapshot
 import json
 from db.client import init_supabase
 
+PLACEHOLDERS = {"", "null", "none", "unknown", "n/a", "user", "caller", "assistant"}
+
 async def extract_and_learn(call_id, phone):
-    # Safety check: If memory isn't loaded, skip learning
+# Safety check: If memory isn't loaded, skip learning
     if not session_store:
         print("⚠️ session_store is None. Skipping extract_and_learn.")
         return
@@ -29,32 +31,24 @@ async def extract_and_learn(call_id, phone):
     if len(history) < 2:
         return # Conversation was too short to learn anything
         
-    transcript = "\n".join([f"{msg['role']}: {msg['text']}" for msg in history])
-    
-    # 2. The Extraction Prompt
-    # --- UPDATE THE PROMPT ---
-    extraction_prompt = f"""
-    Read the following conversation transcript. Your goal is to extract facts about the user.
-    Look for:
-    1. The user's name.
-    2. Their true underlying interest regarding college courses.
-    3. Did they agree to schedule a consultation?
-    4. Their 12th standard PCM (Physics, Chemistry, Maths) marks/percentage, if mentioned.
-    
-    Transcript:
-    {transcript}
-    
-    Output ONLY a raw JSON object with this exact structure:
-    {{
-        "user_name": "extracted name or null",
-        "course_interest": "the program code they want or null",
-        "motivation_or_notes": "A brief sentence explaining WHY they want it.",
-        "wants_consultation": true or false,
-        "pcm_marks": "extracted marks/percentage or null"
-    }}
-    """
-    
-    raw_output = await gpu_scheduler.run(engine.model, extraction_prompt, max_tokens=150)
+    transcript = "\n".join(f"{'Caller' if m['role'] == 'user' else 'Assistant'}: {m['text']}" for m in history)
+
+    # 2. The Extraction Prompt (Phi-4 chat format)
+    extraction_prompt = f"""<|system|>You extract facts from a phone call transcript and reply with JSON only.<|end|><|user|>Read this transcript between a Caller and a college admission Assistant.
+
+Transcript:
+{transcript}
+
+Extract:
+1. The caller's name, only if the caller actually said their name.
+2. The course the caller is interested in.
+3. Did the caller say yes when the Assistant offered a consultation? (false if they were never offered one or did not answer yes)
+4. The caller's 12th standard PCM (Physics, Chemistry, Maths) marks or percentage, if mentioned.
+
+Use null for anything that was not clearly stated. Reply with ONLY a JSON object in this shape:
+{{"user_name": "<caller's name, e.g. from 'my name is ...', or null>", "course_interest": "<course or null>", "motivation_or_notes": "<one short sentence or null>", "wants_consultation": <true or false>, "pcm_marks": "<marks or null>"}}<|end|><|assistant|>"""
+
+    raw_output = await gpu_scheduler.run(engine.model, extraction_prompt, max_tokens=150, temperature=0.1, stop=["<|end|>"])
     raw_json_str = raw_output["choices"][0]["text"]
     
     try:
@@ -69,6 +63,16 @@ async def extract_and_learn(call_id, phone):
             
         clean_json = match.group(0)
         extracted_data = json.loads(clean_json)
+
+        # Placeholder answers ("user", "unknown", ...) mean "not stated"
+        for key in ("user_name", "course_interest", "pcm_marks"):
+            if str(extracted_data.get(key) or "").strip().lower() in PLACEHOLDERS:
+                extracted_data[key] = None
+
+        # A consultation only counts if the caller replied after the Assistant offered one
+        offers = [i for i, m in enumerate(history) if m["role"] != "user" and "consultation" in m["text"].lower()]
+        if not offers or not any(m["role"] == "user" for m in history[offers[0] + 1:]):
+            extracted_data["wants_consultation"] = False
         # ------------------------------
         
         # 4. Update the Database!
@@ -105,15 +109,7 @@ async def extract_and_learn(call_id, phone):
 # Singletons
 engine = PhiEngine("models/llm/Phi-4-mini-instruct-Q5_K_M.gguf")
 rag = RAGRetriever(embedder_instance=embedder_instance)
-session_store = None 
-
-INTENT_TO_TOPIC = {
-    "seat": "seats",
-    "fee": "fees",
-    "placement": "placements",
-    "eligibility": "requirements",
-    "courses": "seats" 
-}
+session_store = None
 
 def init_globals(store_instance):
     global session_store
@@ -136,13 +132,16 @@ def fix_translation_errors(text):
         "pranches": "branches",
         "benches": "branches",
         "course is": "courses",
-        "fe": "fee"
+        "fe": "fee",
+        "piece": "fee"   # "ഫീസ്" (fees) is often heard as "പീസ്" (piece)
     }
     
     for wrong, right in replacements.items():
-        if wrong in text:
+        # Whole words only, so "fee" does not become "feee"
+        pattern = rf"\b{re.escape(wrong)}\b"
+        if re.search(pattern, text):
             print(f"🔧 FIX: Replaced '{wrong}' -> '{right}'")
-            text = text.replace(wrong, right)
+            text = re.sub(pattern, right, text)
             
     return text
 
@@ -183,22 +182,18 @@ async def handle_llm(call_id, caller_id, phone, text_ml) -> tuple:
         }).execute()
 
     # 4. SMART RAG
-    rag_topic = INTENT_TO_TOPIC.get(intent, None)
     search_query = text_en_clean
-    
+
     # Trigger "Smart Search" if we see branch/course keywords
     if "branch" in text_en_clean or "course" in text_en_clean or intent == "courses":
         print("🧠 SMART RAG: Rewriting query -> 'B.Tech Programs Offered'")
         search_query = "List of B.Tech Engineering Programs and Departments offered"
 
-    rag_results = []
-    if rag_topic:
-        print(f"🔍 DEBUG [RAG]: Searching '{search_query}' in topic '{rag_topic}'...")
-        rag_results = await cpu_scheduler.run(rag.retrieve, search_query, rag_topic)
-    
-    if not rag_results:
-        print(f"🔍 DEBUG [RAG]: Fallback global search...")
-        rag_results = await cpu_scheduler.run(rag.retrieve, search_query, None)
+    # 2 best sections of the curated fact sheet (data/toch.txt) + 4 best website chunks.
+    # Searching everything together lets repeated website menu text outrank the curated facts.
+    print(f"🔍 DEBUG [RAG]: Searching '{search_query}'...")
+    rag_results = await cpu_scheduler.run(rag.retrieve, search_query, source="golden_summary", k=2)
+    rag_results += await cpu_scheduler.run(rag.retrieve, search_query, source="official_summary", k=4)
 
     # Debug RAG
     if rag_results:
@@ -233,6 +228,10 @@ async def handle_llm(call_id, caller_id, phone, text_ml) -> tuple:
 
     safety_response = apply_guardrails(response_en, intent, rag_docs, detector)
     final_en = safety_response if safety_response else response_en
+
+    # Phone answers: at most 2 sentences. Longer ones are slow to speak and get cut off
+    # by the translator's 128-token limit.
+    final_en = " ".join(re.split(r"(?<=[.!?])\s+", final_en.strip())[:2])
 
     # 6. TRANSLATE BACK
     reply_ml = await cpu_scheduler.run(en_to_ml, final_en)

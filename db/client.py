@@ -26,9 +26,5 @@ def init_supabase():
         if not SUPABASE_URL or not SUPABASE_KEY:
              raise ValueError("❌ Missing SUPABASE_URL or SUPABASE_KEY in .env file")
         
-        url = SUPABASE_URL.rstrip('/')
-        if url.endswith('/rest/v1'):
-            url = url[:-8].rstrip('/')
-
-        supabase = create_client(url, SUPABASE_KEY)
+        supabase = create_client(SUPABASE_URL, SUPABASE_KEY)
     return supabase

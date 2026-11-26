@@ -15,16 +15,10 @@ from db.call_repo import log_message, end_call, update_call_metrics
 # --- 1. GLOBAL ASSET LOADER ---
 # Loads WAV files into RAM once so we don't read disk on every call.
 ASSETS = {}
-BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 def load_assets():
     if ASSETS: return
     asset_dir = "assets"
-    if not os.path.isabs(asset_dir):
-        abs_path = os.path.join(BASE_DIR, asset_dir)
-        if os.path.exists(abs_path):
-            asset_dir = abs_path
-
     if not os.path.exists(asset_dir):
         print("⚠️ 'assets/' folder missing. Reflex audio will fail.")
         return

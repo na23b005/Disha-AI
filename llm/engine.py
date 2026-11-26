@@ -1,20 +1,12 @@
-import os
 from llama_cpp import Llama
-
-BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 class PhiEngine:
     def __init__(self, model_path):
-        if not os.path.isabs(model_path):
-            abs_path = os.path.join(BASE_DIR, model_path)
-            if os.path.exists(abs_path):
-                model_path = abs_path
-
         self.model = Llama(
             model_path=model_path,
             n_ctx=4096,
-            n_threads=8,       # Use more CPU threads for speed
-            n_gpu_layers=0,    # 0 = CPU only (no CUDA)
+            n_threads=4,      # Increased to 4; 2 is a bit slow
+            n_gpu_layers=40,   # Keep 40 
             verbose=False
         )
 

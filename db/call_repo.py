@@ -40,38 +40,30 @@ def start_call(freeswitch_uuid: str, phone: str):
     call_id = call.data[0]["id"]
     return call_id, caller_id
 
+# NEW FUNCTION: Updates the call session with STT quality after we get audio
 def update_call_metrics(call_id: str, language: str, stt_quality: str):
-    try:
-        sb = init_supabase()
-        sb.table("call_sessions") \
-          .update({
-              "language_detected": language,
-              "stt_quality": stt_quality
-          }) \
-          .eq("id", call_id) \
-          .execute()
-    except Exception as e:
-        print(f"⚠️ DB update_call_metrics error (non-fatal): {e}")
+    sb = init_supabase()
+    sb.table("call_sessions") \
+      .update({
+          "language_detected": language,
+          "stt_quality": stt_quality
+      }) \
+      .eq("id", call_id) \
+      .execute()
 
 def end_call(call_id: str, status: str = "completed"):
-    try:
-        sb = init_supabase()
-        sb.table("call_sessions") \
-          .update({"status": status, "ended_at": "now()"}) \
-          .eq("id", call_id) \
-          .execute()
-    except Exception as e:
-        print(f"⚠️ DB end_call error (non-fatal): {e}")
+    sb = init_supabase()
+    sb.table("call_sessions") \
+      .update({"status": status, "ended_at": "now()"}) \
+      .eq("id", call_id) \
+      .execute()
 
 def log_message(call_id: str, speaker: str, raw_text: str, normalized_text=None, confidence=None):
-    try:
-        sb = init_supabase()
-        sb.table("call_messages").insert({
-            "call_id": call_id,
-            "speaker": speaker,
-            "raw_text": raw_text,
-            "normalized_text": normalized_text,
-            "confidence": confidence
-        }).execute()
-    except Exception as e:
-        print(f"⚠️ DB log_message error (non-fatal): {e}")
+    sb = init_supabase()
+    sb.table("call_messages").insert({
+        "call_id": call_id,
+        "speaker": speaker,
+        "raw_text": raw_text,
+        "normalized_text": normalized_text,
+        "confidence": confidence
+    }).execute()

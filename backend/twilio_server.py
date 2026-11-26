@@ -1,10 +1,9 @@
+import os
 import json
 import base64
 import audioop
 import numpy as np
-import os
-from fastapi import FastAPI, WebSocket, Request, Response
-from fastapi.responses import HTMLResponse
+from fastapi import FastAPI, WebSocket
 from contextlib import asynccontextmanager
 from session.session_store import SessionStore
 from llm.brain import init_globals
@@ -14,8 +13,6 @@ from backend.call_context import CallContext
 from db.call_repo import start_call
 from backend.stt_worker import MalayalamSTT
 from tts.tts_module import SarvamTTS, TTSModule
-
-BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 # --- GLOBAL MODELS ---
 models = {}
@@ -29,15 +26,14 @@ async def lifespan(app: FastAPI):
     # STT usually needs GPU for speed, TTS can be CPU/GPU.
     # The existing code used "models/whisper" and "models/tts/tts_mal.onnx"
     models["stt"] = MalayalamSTT("models/whisper")
-    # Change from the local folder to the standard Hugging Face ID
-    tts_mode="sarvam"
-    
-    if tts_mode == "sarvam":
-        print("☁️ Using SARVAM Cloud TTS")
-        models["tts"] = SarvamTTS(api_key="sk_013zdb5c_jEUtICz7DNSquJYemN4aus77")
-    else:
+    # TTS: Piper (local, free) first; Sarvam cloud only if Piper cannot load
+    try:
+        models["tts"] = TTSModule(device="cpu")
         print("💻 Using PIPER Local TTS")
-        models["tts"] = TTSModule()
+    except Exception as e:
+        print(f"⚠️ Piper failed ({e}), falling back to SARVAM Cloud TTS")
+        # Key lives in db/.env (git-ignored), loaded by db/client.py
+        models["tts"] = SarvamTTS(api_key=os.getenv("SARVAM_API_KEY"))
 
     print("🧠 Initializing Session Memory...")
     global_store = SessionStore()
@@ -48,30 +44,6 @@ async def lifespan(app: FastAPI):
     models.clear()
 
 app = FastAPI(lifespan=lifespan)
-
-@app.get("/app", response_class=HTMLResponse)
-async def web_client_page():
-    html_path = os.path.join(BASE_DIR, "web_client", "index.html")
-    if os.path.exists(html_path):
-        with open(html_path, "r", encoding="utf-8") as f:
-            return HTMLResponse(content=f.read())
-    return HTMLResponse(content="<h1>Web Client HTML file not found</h1>", status_code=404)
-
-@app.post("/voice")
-async def voice(request: Request):
-    form = await request.form()
-    host = request.headers.get("host", "localhost:5001")
-    ws_scheme = "wss" if "ngrok" in host or "https" in str(request.url) else "ws"
-    caller = form.get("From", "unknown")
-    twiml = f'''<?xml version="1.0" encoding="UTF-8"?>
-<Response>
-  <Connect>
-    <Stream url="{ws_scheme}://{host}/twilio/stream">
-      <Parameter name="caller" value="{caller}"/>
-    </Stream>
-  </Connect>
-</Response>'''
-    return Response(content=twiml, media_type="application/xml")
 
 @app.websocket("/twilio/stream")
 async def twilio_stream(websocket: WebSocket):

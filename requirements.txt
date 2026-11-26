@@ -1,31 +1,31 @@
-wheel
-# Core Server
+# Install torch first: pip install torch torchaudio --index-url https://download.pytorch.org/whl/cpu
+# Server
 fastapi
 uvicorn
 python-dotenv
 python-multipart
+websockets
 
 # Database
 supabase
 
-# Math & Data
-numpy
-torch
-
 # AI / ML
-transformers
-sentence-transformers
+numpy
+transformers<5
+sentence-transformers<6
+sentencepiece
 faster-whisper
-#llama-cpp-python
-#onnxruntime-gpu
+llama-cpp-python
+IndicTransToolkit
+huggingface_hub[cli]
 
 # RAG
 chromadb
 PyPDF2
-langchain
+python-docx
+langchain-text-splitters
 
-# Audio
+# Audio / TTS
 sounddevice
-
-# Translation (Install from Source)
-IndicTransToolkit
+onnxruntime
+piper-tts>=1.3

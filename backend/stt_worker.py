@@ -1,23 +1,20 @@
+# backend/stt_worker.py
 import asyncio
 import math
-import os
 from faster_whisper import WhisperModel
-
-BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 class MalayalamSTT:
     def __init__(self, model_path):
-        if not os.path.isabs(model_path):
-            abs_path = os.path.join(BASE_DIR, model_path)
-            if os.path.exists(abs_path):
-                model_path = abs_path
         print(f"⚙️ Loading Whisper Model: {model_path}")
+        # CPU + int8 (no NVIDIA GPU on this laptop). 8 threads: 16 is no faster.
         self.model = WhisperModel(
             model_path,
             device="cpu",
-            compute_type="int8"  # Best option for CPU inference
+            compute_type="int8",
+            cpu_threads=8
         )
-        self.gpu_lock = asyncio.Semaphore(3)
+        # One transcription at a time: parallel runs would only split the same CPU cores
+        self.gpu_lock = asyncio.Semaphore(1)
 
     async def transcribe(self, audio_bytes, sample_rate=16000):
         async with self.gpu_lock:

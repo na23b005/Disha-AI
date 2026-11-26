@@ -8,7 +8,7 @@ Your goal is to answer student queries over the phone. You are helpful, professi
 ### VOICE GUIDELINES (CRITICAL)
 1. **No Markdown**: Do NOT use bold (**), italics (*), or bullet points. This is for Text-to-Speech.
 2. **Be Concise**: Keep answers short (1-2 sentences). Long answers sound bad on the phone.
-3. **Spoken Style**: Use natural connectors. Instead of lists, say "We offer Computer Science, Civil, and Mechanical."
+3. **Spoken Style**: Use natural connectors. Instead of lists, use one flowing sentence like "We offer X, Y, and Z.", naming only items from the DATA.
 4. **Consultation Flow (STRICT RULES)**: 
    - IF the user wants admission, ask: "Would you like me to schedule a consultation with an admissions officer?"
    - IF they say yes, you are FORBIDDEN from confirming the appointment immediately.
@@ -26,32 +26,22 @@ Your goal is to answer student queries over the phone. You are helpful, professi
 {context}
 
 ### REAL-TIME SNAPSHOT
-{snapshot}
-
-### CONVERSATION
-{history}
-
-User: {user_input}
-Assistant:"""
+{snapshot}"""
 
 def build_prompt(user_en, rag_docs, history_list, snapshot):
     # 1. Prepare Context
     if rag_docs:
         # Join chunks with a clear delimiter so the LLM sees them as separate facts
-        context_str = "\n".join(rag_docs)
+        context_str = "\n\n".join(rag_docs)
     else:
         context_str = "No specific database records found. Rely on general courtesy."
 
-    # 2. Format History (Keep it tight - last 3 turns is enough for phone)
-    history_str = ""
-    for turn in history_list[-3:]: 
-        role = "User" if turn["role"] == "user" else "Assistant"
-        history_str += f"{role}: {turn['text']}\n"
+    system = SYSTEM_PROMPT.format(context=context_str, snapshot=snapshot)
 
-    # 3. Inject into Template
-    return SYSTEM_PROMPT.format(
-        context=context_str,
-        snapshot=snapshot,
-        history=history_str,
-        user_input=user_en
+    # 2. History (last 2 exchanges is enough for phone), in Phi-4 chat format:
+    #    <|role|>text<|end|> per turn, then <|assistant|> for the model to answer
+    turns = "".join(
+        f"<|{'user' if t['role'] == 'user' else 'assistant'}|>{t['text']}<|end|>"
+        for t in history_list[-4:]
     )
+    return f"<|system|>{system}<|end|>{turns}<|user|>{user_en}<|end|><|assistant|>"

@@ -8,9 +8,18 @@ import os
 # for the STT (Whisper) and LLM (Phi-4). On an i9, this is sub-200ms.
 DEVICE = "cpu"
 
-# Domain-specific keyword mapping for Zentry Admission Assistant
-PRE_MAP = {"ബി.ടെക്ക്": "B.Tech", "എം.സിഎ": "MCA", "എം.ടെക്": "M.Tech"}
-POST_MAP = {v: k for k, v in PRE_MAP.items()}
+# Course names in Malayalam -> English before ml->en translation.
+# Each pattern also eats the case ending, e.g. "ബി.ടെക്കിന്റെ" ("of B.Tech") -> "B.Tech".
+PRE_MAP = {
+    r"ബി\.?\s?ടെക്[ഀ-ൿ]*": "B.Tech",
+    r"എം\.?\s?ടെക്[ഀ-ൿ]*": "M.Tech",
+    r"എം\.?\s?സി\.?\s?എ[ഀ-ൿ]*": "MCA",
+    r"എം\.?\s?ബി\.?\s?എ[ഀ-ൿ]*": "MBA",
+}
+# Before en->ml: IndicTrans2 drops or garbles "B.Tech"/"M.Tech" but keeps "BTech"/"MTech"
+EN_PRE_MAP = {r"\bB\.\s?Tech\b": "BTech", r"\bM\.\s?Tech\b": "MTech"}
+# English course names left in the en->ml output -> Malayalam
+POST_MAP = {"B.Tech": "ബി.ടെക്", "M.Tech": "എം.ടെക്", "MCA": "എം.സി.എ", "MBA": "എം.ബി.എ"}
 
 class Translator:
     def __init__(self, directions=("ml-en", "en-ml")):
@@ -19,7 +28,6 @@ class Translator:
         self.directions = directions
         self.ip = IndicProcessor(inference=True)
 
-        BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         for direction in directions:
             if direction == "ml-en":
                 model_name = "models/indictrans2"
@@ -29,11 +37,6 @@ class Translator:
                 src_lang, tgt_lang = "eng_Latn", "mal_Mlym"
             else:
                 continue
-
-            if not os.path.isabs(model_name):
-                abs_path = os.path.join(BASE_DIR, model_name)
-                if os.path.exists(abs_path):
-                    model_name = abs_path
 
             print(f"🔄 Loading {direction} translation model: {model_name}...")
             tokenizer = AutoTokenizer.from_pretrained(model_name, trust_remote_code=True)
@@ -51,14 +54,17 @@ class Translator:
 
     def _pre_map(self, text: str, direction: str) -> str:
         if direction == "ml-en":
-            for k, v in PRE_MAP.items():
-                text = re.sub(rf"{re.escape(k)}[\u0D00-\u0D7F]*", v, text)
+            for pattern, english in PRE_MAP.items():
+                text = re.sub(pattern, english, text)
+        elif direction == "en-ml":
+            for pattern, fixed in EN_PRE_MAP.items():
+                text = re.sub(pattern, fixed, text, flags=re.IGNORECASE)
         return text
 
     def _post_map(self, text: str, direction: str) -> str:
         if direction == "en-ml":
-            for k, v in POST_MAP.items():
-                text = re.sub(re.escape(k), v, text)
+            for english, malayalam in POST_MAP.items():
+                text = text.replace(english, malayalam)
         
         # [FIX 1] Corrected 're.re.sub' to 're.sub'
         return re.sub(r"<.*?>", "", text).strip()

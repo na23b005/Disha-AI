@@ -1,79 +1,16 @@
-# ── Python ────────────────────────────────────────────────────
+# Python
 __pycache__/
-*.py[cod]
-*.pyo
-*.pyd
-*.egg-info/
-dist/
-build/
-.eggs/
-*.egg
-*.whl
-.mypy_cache/
-.ruff_cache/
-.pytest_cache/
-
-# ── Virtual environment ───────────────────────────────────────
-venv/
+*.pyc
 .venv/
-env/
-.env/
 
-# ── Environment / secrets ─────────────────────────────────────
+# Secrets
 db/.env
 .env
-*.env
 
-# ── AI Model weights (large binaries) ────────────────────────
+# Large / generated
 models/
-# Individual large file extensions (safety net if models/ ever moves)
-*.gguf
-*.onnx
-*.bin
-*.safetensors
-*.pt
-*.pth
-*.pkl
-*.h5
-*.msgpack
-
-# ── RAG / Vector database ─────────────────────────────────────
 rag_db/
-chroma_db/
 
-# ── Audio assets (WAV files can be multi-MB each) ─────────────
-assets/*.wav
-*.wav
-*.mp3
-*.ogg
-*.flac
-
-# ── Training / source data documents ──────────────────────────
-data/
-ragQ&A.docx
-rag_training_data.pdf
-*.pdf
-*.docx
-*.xlsx
-*.csv
-
-# ── Logs & temporary files ────────────────────────────────────
-*.log
-*.tmp
-*.bak
-
-# ── OS junk ───────────────────────────────────────────────────
+# OS
 .DS_Store
 Thumbs.db
-desktop.ini
-
-# ── IDE / editor ──────────────────────────────────────────────
-.vscode/
-.idea/
-*.swp
-*.swo
-
-# ── Scratch / test files ──────────────────────────────────────
-test.py
-test_*.py
-scratch/
